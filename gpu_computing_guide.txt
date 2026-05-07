@@ -1,0 +1,67 @@
+GPU Computing: Architecture and Optimization
+
+1. GPU Architecture Overview
+
+Modern GPUs are massively parallel processors designed for throughput-oriented computing.
+Unlike CPUs which optimize for latency with deep pipelines, branch prediction, and large
+caches, GPUs optimize for throughput with thousands of simpler cores organized into
+Streaming Multiprocessors (SMs).
+
+An NVIDIA A100 GPU contains 108 SMs, each with 64 CUDA cores, totaling 6,912 CUDA cores.
+The A100 also includes 432 Tensor Cores for matrix multiply-accumulate operations,
+critical for deep learning workloads.
+
+The GPU memory hierarchy includes:
+- Registers: Fastest, private to each thread (255 per thread on A100)
+- Shared Memory: 164 KB per SM, shared among threads in a block
+- L1 Cache: Combined with shared memory, configurable split
+- L2 Cache: 40 MB on A100, shared across all SMs
+- Global Memory (HBM2e): 80 GB on A100, 2 TB/s bandwidth
+
+2. CUDA Programming Model
+
+CUDA organizes computation into a grid of thread blocks. Each block runs on a single SM
+and can contain up to 1024 threads. Threads within a block can synchronize and share data
+via shared memory.
+
+Key optimization strategies:
+- Memory coalescing: Adjacent threads should access adjacent memory locations
+- Occupancy optimization: Maximize active warps per SM to hide memory latency
+- Shared memory usage: Reduce global memory accesses by staging data in shared memory
+- Warp divergence avoidance: Threads in a warp should follow the same execution path
+
+3. Performance Metrics
+
+GPU performance is measured by:
+- FLOPS (Floating Point Operations Per Second): A100 delivers 19.5 TFLOPS FP32
+- Memory Bandwidth: A100 achieves 2 TB/s with HBM2e
+- Occupancy: Ratio of active warps to maximum warps per SM
+- Throughput: Data processed per unit time (e.g., images/second for inference)
+
+4. Resource Management in Multi-GPU Clusters
+
+In production environments, GPU clusters require intelligent resource management:
+- Job scheduling: Assigning GPU resources to queued workloads based on priority
+- Memory management: Tracking GPU memory usage to prevent out-of-memory errors
+- Load balancing: Distributing workloads evenly across available GPUs
+- Power management: Monitoring thermal and power states to prevent throttling
+
+Fair-share scheduling ensures no single user monopolizes cluster resources. Priority-based
+scheduling allows critical jobs to preempt lower-priority ones. Shortest-job-first
+minimizes average wait time across all queued jobs.
+
+5. Deep Learning Workloads on GPUs
+
+Training neural networks involves:
+- Forward pass: Matrix multiplications and activation functions
+- Loss computation: Comparing predictions to ground truth
+- Backward pass: Computing gradients via backpropagation
+- Weight update: Applying optimizer (SGD, Adam) to update parameters
+
+Mixed-precision training uses FP16 for computation and FP32 for accumulation,
+nearly doubling throughput on GPUs with Tensor Cores while maintaining model accuracy.
+
+Distributed training across multiple GPUs uses:
+- Data parallelism: Each GPU processes a different batch, gradients are synchronized
+- Model parallelism: Different layers run on different GPUs
+- Pipeline parallelism: Different micro-batches processed in stages across GPUs

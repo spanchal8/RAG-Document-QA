@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RAG Document Q&A</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0f1117; color: #e4e4e7; }
+
+        .container { max-width: 1000px; margin: 0 auto; padding: 24px; }
+        .header { text-align: center; padding: 32px 0 24px; }
+        .header h1 { font-size: 28px; font-weight: 700; color: #fff; }
+        .header p { color: #71717a; margin-top: 8px; font-size: 14px; }
+
+        .card { background: #1a1b23; border: 1px solid #27272a; border-radius: 12px; padding: 24px; margin-bottom: 16px; }
+        .card h2 { font-size: 16px; font-weight: 600; margin-bottom: 16px; color: #a1a1aa; text-transform: uppercase; letter-spacing: 0.5px; font-size: 12px; }
+
+        .upload-zone { border: 2px dashed #3f3f46; border-radius: 8px; padding: 32px; text-align: center; cursor: pointer; transition: border-color 0.2s; }
+        .upload-zone:hover { border-color: #6366f1; }
+        .upload-zone.dragover { border-color: #6366f1; background: rgba(99, 102, 241, 0.05); }
+
+        .file-list { margin-top: 12px; }
+        .file-item { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: #27272a; border-radius: 6px; margin-bottom: 6px; font-size: 14px; }
+
+        .btn { padding: 10px 20px; border-radius: 8px; border: none; font-size: 14px; font-weight: 500; cursor: pointer; transition: all 0.2s; }
+        .btn-primary { background: #6366f1; color: #fff; }
+        .btn-primary:hover { background: #5558e6; }
+        .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+        .btn-danger { background: #dc2626; color: #fff; }
+        .btn-danger:hover { background: #b91c1c; }
+        .btn-sm { padding: 6px 12px; font-size: 12px; }
+
+        .query-box { display: flex; gap: 8px; margin-bottom: 16px; }
+        .query-input { flex: 1; padding: 12px 16px; background: #27272a; border: 1px solid #3f3f46; border-radius: 8px; color: #fff; font-size: 14px; outline: none; }
+        .query-input:focus { border-color: #6366f1; }
+
+        .chat-msg { padding: 16px; border-radius: 8px; margin-bottom: 12px; }
+        .chat-user { background: #27272a; }
+        .chat-assistant { background: #1e1b4b; border: 1px solid #312e81; }
+        .chat-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px; }
+        .chat-label.user { color: #6366f1; }
+        .chat-label.assistant { color: #818cf8; }
+        .chat-text { font-size: 14px; line-height: 1.6; white-space: pre-wrap; }
+
+        .sources { margin-top: 12px; padding-top: 12px; border-top: 1px solid #3f3f46; }
+        .sources summary { font-size: 12px; color: #71717a; cursor: pointer; }
+        .source-item { font-size: 12px; color: #a1a1aa; padding: 6px 0; border-bottom: 1px solid #1a1b23; }
+
+        .status-bar { display: flex; gap: 16px; flex-wrap: wrap; }
+        .status-item { font-size: 13px; }
+        .status-item span { color: #6366f1; font-weight: 600; }
+
+        .loading { display: inline-block; width: 16px; height: 16px; border: 2px solid #3f3f46; border-top-color: #6366f1; border-radius: 50%; animation: spin 0.6s linear infinite; margin-right: 8px; vertical-align: middle; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .actions { display: flex; gap: 8px; margin-top: 12px; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+        const API = "http://localhost:5000";
+
+        function App() {
+            const [files, setFiles] = useState([]);
+            const [status, setStatus] = useState(null);
+            const [messages, setMessages] = useState([]);
+            const [query, setQuery] = useState("");
+            const [uploading, setUploading] = useState(false);
+            const [ingesting, setIngesting] = useState(false);
+            const [querying, setQuerying] = useState(false);
+            const fileInputRef = useRef(null);
+            const chatEndRef = useRef(null);
+
+            useEffect(() => { fetchStatus(); fetchDocuments(); }, []);
+            useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
+
+            async function fetchStatus() {
+                try {
+                    const res = await fetch(`${API}/status`);
+                    setStatus(await res.json());
+                } catch (e) { console.error("Status fetch failed:", e); }
+            }
+
+            async function fetchDocuments() {
+                try {
+                    const res = await fetch(`${API}/documents`);
+                    const data = await res.json();
+                    setFiles(data.documents || []);
+                } catch (e) { console.error("Documents fetch failed:", e); }
+            }
+
+            async function handleUpload(fileList) {
+                setUploading(true);
+                for (const file of fileList) {
+                    const formData = new FormData();
+                    formData.append("file", file);
+                    try {
+                        await fetch(`${API}/upload`, { method: "POST", body: formData });
+                    } catch (e) { console.error("Upload failed:", e); }
+                }
+                setUploading(false);
+                fetchDocuments();
+            }
+
+            async function handleIngest() {
+                setIngesting(true);
+                try {
+                    const res = await fetch(`${API}/ingest`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) });
+                    const data = await res.json();
+                    if (data.error) alert(data.error);
+                } catch (e) { console.error("Ingest failed:", e); }
+                setIngesting(false);
+                fetchStatus();
+            }
+
+            async function handleQuery(e) {
+                e.preventDefault();
+                if (!query.trim() || querying) return;
+
+                const q = query.trim();
+                setQuery("");
+                setMessages(prev => [...prev, { role: "user", text: q }]);
+                setQuerying(true);
+
+                try {
+                    const res = await fetch(`${API}/query`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ question: q })
+                    });
+                    const data = await res.json();
+                    setMessages(prev => [...prev, {
+                        role: "assistant",
+                        text: data.answer || data.error,
+                        sources: data.sources || []
+                    }]);
+                } catch (e) {
+                    setMessages(prev => [...prev, { role: "assistant", text: "Error connecting to server." }]);
+                }
+                setQuerying(false);
+            }
+
+            async function handleReset() {
+                if (!confirm("Clear all documents and start fresh?")) return;
+                await fetch(`${API}/reset`, { method: "DELETE" });
+                setFiles([]);
+                setMessages([]);
+                fetchStatus();
+            }
+
+            return (
+                <div className="container">
+                    <div className="header">
+                        <h1>RAG Document Q&A</h1>
+                        <p>Upload documents, ingest them into the vector store, then ask questions</p>
+                    </div>
+
+                    {/* Status */}
+                    {status && (
+                        <div className="card">
+                            <h2>System Status</h2>
+                            <div className="status-bar">
+                                <div className="status-item">Index: <span>{status.initialized ? "Ready" : "Empty"}</span></div>
+                                <div className="status-item">Documents: <span>{status.documents_loaded?.length || 0}</span></div>
+                                <div className="status-item">Chunks: <span>{status.total_chunks}</span></div>
+                                <div className="status-item">RAG: <span>{status.rag_ready ? "Active" : "Inactive"}</span></div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Upload */}
+                    <div className="card">
+                        <h2>Documents</h2>
+                        <div
+                            className="upload-zone"
+                            onClick={() => fileInputRef.current?.click()}
+                            onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add("dragover"); }}
+                            onDragLeave={(e) => e.currentTarget.classList.remove("dragover")}
+                            onDrop={(e) => { e.preventDefault(); e.currentTarget.classList.remove("dragover"); handleUpload(e.dataTransfer.files); }}
+                        >
+                            {uploading ? <><span className="loading"></span>Uploading...</> : "Drop files here or click to upload (PDF, TXT, MD)"}
+                        </div>
+                        <input ref={fileInputRef} type="file" multiple accept=".pdf,.txt,.md" style={{ display: "none" }} onChange={(e) => handleUpload(e.target.files)} />
+
+                        {files.length > 0 && (
+                            <div className="file-list">
+                                {files.map((f, i) => (
+                                    <div className="file-item" key={i}>
+                                        <span>{f.filename}</span>
+                                        <span style={{ color: "#71717a" }}>{(f.size_bytes / 1024).toFixed(1)} KB</span>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
+                        <div className="actions">
+                            <button className="btn btn-primary" onClick={handleIngest} disabled={ingesting || files.length === 0}>
+                                {ingesting ? <><span className="loading"></span>Ingesting...</> : "Ingest Documents"}
+                            </button>
+                            <button className="btn btn-danger btn-sm" onClick={handleReset}>Reset</button>
+                        </div>
+                    </div>
+
+                    {/* Chat */}
+                    <div className="card">
+                        <h2>Ask Questions</h2>
+                        <div style={{ maxHeight: 400, overflowY: "auto", marginBottom: 16 }}>
+                            {messages.map((msg, i) => (
+                                <div className={`chat-msg chat-${msg.role}`} key={i}>
+                                    <div className={`chat-label ${msg.role}`}>{msg.role}</div>
+                                    <div className="chat-text">{msg.text}</div>
+                                    {msg.sources?.length > 0 && (
+                                        <div className="sources">
+                                            <details>
+                                                <summary>{msg.sources.length} source(s) used</summary>
+                                                {msg.sources.map((s, j) => (
+                                                    <div className="source-item" key={j}>
+                                                        <strong>{s.source}</strong> (page {s.page}): {s.content_preview?.slice(0, 100)}...
+                                                    </div>
+                                                ))}
+                                            </details>
+                                        </div>
+                                    )}
+                                </div>
+                            ))}
+                            {querying && <div className="chat-msg chat-assistant"><span className="loading"></span>Thinking...</div>}
+                            <div ref={chatEndRef} />
+                        </div>
+                        <div className="query-box">
+                            <input className="query-input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Ask a question about your documents..." onKeyDown={(e) => e.key === "Enter" && handleQuery(e)} />
+                            <button className="btn btn-primary" onClick={handleQuery} disabled={querying || !status?.rag_ready}>Ask</button>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+    </script>
+</body>
+</html>
