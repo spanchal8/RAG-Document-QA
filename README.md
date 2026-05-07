@@ -155,7 +155,7 @@ rag-pipeline/
 - Real-time status display
 - Chat interface with source attribution
 
-## Key Concepts for Interview
+## Architecture Notes
 
 1. **RAG vs Fine-tuning**: RAG retrieves external knowledge at query time. Fine-tuning bakes knowledge into model weights. RAG is cheaper, more current, and auditable (you can see which sources were used).
 
